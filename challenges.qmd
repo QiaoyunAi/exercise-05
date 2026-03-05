@@ -1,0 +1,496 @@
+---
+title: "challenges"
+format: html
+author: Qiaoyun Ai
+---
+
+## Challenge 1
+
+### Step 1
+
+```{r}
+library(tidyverse)
+f <- "https://raw.githubusercontent.com/difiore/ada-datasets/main/IMDB-movies.csv"
+d <- read_csv(f, col_names = TRUE)
+```
+
+### Step 2 
+
+```{r}
+d <- d %>%
+  filter(startYear %in% 1920:1979 & runtimeMinutes >= 60 & runtimeMinutes <= 180) %>%
+  mutate(decade = case_when(startYear %in% 1920:1929 ~ "20s", 
+                            startYear %in% 1930:1939 ~ "30s", 
+                            startYear %in% 1940:1949 ~ "40s", 
+                            startYear %in% 1950:1959 ~ "50s",
+                            startYear %in% 1960:1969 ~ "60s", 
+                            startYear %in% 1970:1979 ~ "70s"))
+nrow(d)
+```
+
+### Step 3
+
+```{r}
+p <- ggplot(d, aes(x = runtimeMinutes)) +
+  geom_histogram(fill = "lightblue", color = "black") +
+  facet_wrap(~ decade)
+p
+```
+
+### Step 4
+
+```{r}
+(results <- d %>% 
+  group_by(decade) %>% 
+  summarise(pop_n = n(), 
+            pop_mean = mean(runtimeMinutes, na.rm = TRUE),
+            pop_sd = sd(runtimeMinutes, na.rm = TRUE))
+)
+```
+
+### Step 5 and 6
+
+```{r}
+n <- 100
+set.seed(1)
+p <- d %>%
+  group_by(decade) %>%
+  slice_sample(n = n, replace = FALSE) %>%
+  summarise(samp_size = n(), 
+            single_samp_mean = mean(runtimeMinutes, na.rm = TRUE),
+            single_samp_sd = sd(runtimeMinutes, na.rm = TRUE), 
+            single_samp_se = sd(runtimeMinutes, na.rm = TRUE)/sqrt(samp_size))
+p
+```
+
+### Step 7
+
+```{r}
+results <- inner_join(p, results, by = "decade") %>%
+  mutate(pop_se = pop_sd/sqrt(n))
+results
+```
+
+### Step 8 and 9
+
+```{r}
+library(mosaic)
+n <- 100
+reps <- 1000
+s <- {
+  do(reps) * sample_n(group_by(d, decade), n, replace = FALSE)
+} %>%
+  group_by(decade, .index) %>%
+  summarise(avg_runtimeMinutes = mean(runtimeMinutes, na.rm = TRUE), 
+            sd_runtimeMinutes = sd(runtimeMinutes, na.rm = TRUE))
+
+ggplot(s, aes(x = avg_runtimeMinutes)) + 
+  geom_histogram(colour = "black", fill = "lightblue") +
+  facet_wrap(~decade)
+```
+
+#### Q: What shape does it have?
+
+#### A: The distribution is approximately normal for each decade.
+
+### Step 10
+
+```{r}
+samp_dist_stats <- s %>%
+    group_by(decade) %>%
+    summarize(samp_dist_mean = mean(avg_runtimeMinutes), 
+              samp_dist_sd = sd(avg_runtimeMinutes))
+
+comparison <- inner_join(results, samp_dist_stats, by = "decade") %>%
+    select(decade, pop_se, single_samp_se, samp_dist_sd)
+comparison
+```
+
+#### Q: How do the three standard error estimates compare?
+
+#### A: They are similar among 30s, 40s 50s and 70s. The sample size may caused the difference in 20s and 60s.
+
+## Challenge 2
+
+### Step 1
+
+```{r}
+f <- "https://raw.githubusercontent.com/difiore/ada-datasets/main/zombies.csv"
+z <- read_csv(f, col_names = TRUE)
+```
+
+### Step 2
+
+```{r}
+library(kableExtra)
+(survivors <- dplyr::select(
+  z, "gender", "height", "weight", "age", "zombies_killed", "years_of_education"
+))
+
+pop_summary <- survivors %>%
+    dplyr::summarise(across(c(height, weight, age, zombies_killed, years_of_education),
+        list(pop_mean = mean, pop_sd = ~sqrt(mean((. - mean(.))^2))))) %>%
+ tidyr::pivot_longer(
+    everything(),
+    names_to = c("variable", ".value"),
+    names_pattern = "(.*)_(pop_.*)"
+  )
+
+pop_summary$variable <- c("Height","Weight","Age","Kills","Years of Ed")
+
+kable(pop_summary, digits = 3) %>%
+  kable_styling(font_size = 12, full_width = FALSE)
+
+```
+
+### Step 3
+
+```{r}
+p <- ggplot(
+  data = pivot_longer(
+    survivors,
+    cols = c(height, weight, age, zombies_killed, years_of_education),
+    names_to = "variable",
+    values_to = "value"
+  ),
+  aes(x = factor(gender), y = value)
+) +
+  geom_boxplot(aes(colour = factor(gender))) +
+  facet_wrap(~variable, scales = "free") +
+  xlab("") +
+  ylab("Value") +
+  theme(legend.position = "none")
+p
+```
+
+### Step 4
+
+```{r}
+library(cowplot)
+p1 <- ggplot(survivors, aes(x = age, y = height, colour = factor(gender))) +
+  geom_point() +
+  labs(x = "Age", y = "Height") +
+  theme(legend.position = "bottom",
+        legend.title = element_blank())
+
+p2 <- ggplot(survivors, aes(x = age, y = weight, colour = factor(gender))) +
+  geom_point() +
+  labs(x = "Age", y = "Weight") +
+  theme(legend.position = "bottom",
+        legend.title = element_blank())
+
+plot_grid(p1, p2, nrow = 1)
+```
+
+#### Q: Do these variables seem to be related? In what way?
+
+#### A: Both height and weight show positive relationship with age. Older individuals are slightly taller and heavier. Males are taller and heavier than females.
+
+### Step 5
+
+```{r}
+library(ggpubr)
+p1 <- ggplot(survivors, aes(x = height)) +
+  geom_histogram(bins = 20, fill = "lightblue", color = "black") +
+  ggtitle("Height")
+p2 <- ggqqplot(survivors, x = "height") +
+  ggtitle("Height Q-Q")
+p3 <- ggplot(survivors, aes(x = weight)) +
+  geom_histogram(bins = 20, fill = "lightblue", color = "black") +
+  ggtitle("Weight")
+p4 <- ggqqplot(survivors, x = "weight") +
+  ggtitle("Weight Q-Q")
+p5 <- ggplot(survivors, aes(x = age)) +
+  geom_histogram(bins = 20, fill = "lightblue", color = "black") +
+  ggtitle("Age")
+p6 <- ggqqplot(survivors, x = "age") +
+  ggtitle("Age Q-Q")
+p7 <- ggplot(survivors, aes(x = zombies_killed)) +
+  geom_histogram(binwidth = 1, fill = "lightblue", color = "black") +
+  ggtitle("Zombies Killed")
+p8 <- ggqqplot(survivors, x = "zombies_killed") +
+  ggtitle("Zombies Killed Q-Q")
+p9 <- ggplot(survivors, aes(x = years_of_education)) +
+  geom_histogram(binwidth = 1, fill = "lightblue", color = "black") +
+  ggtitle("Years of Education")
+p10 <- ggqqplot(survivors, x = "years_of_education") +
+  ggtitle("Years of Education Q-Q")
+plot_grid(p1, p3, p5, p2, p4, p6, nrow = 2)
+plot_grid(p7, p9, p8, p10, nrow = 2)
+```
+
+#### Q: Which variables seem normal distribution to and which do not?
+
+#### A: Height, weight, and age show normally distributed. In contrast, the number of zombies killed and years of education are not.
+
+### Step 6
+
+```{r}
+# functions
+se <- function(x, type = "normal") {
+  if (type == "normal") {
+    se <- sd(x) / sqrt(length(x))
+  }
+  if (type == "poisson") {
+    se <- sqrt(mean(x) / length(x))
+  }
+  return(se)
+}
+ci_norm <- function(x, alpha = 0.05) {
+  ci <- mean(x) + c(-1,1) * qnorm(1 - alpha/2) * se(x)
+  ci <- round(ci,3)
+  paste0("[", ci[1], "-", ci[2], "]")
+}
+ci_t <- function(x, alpha = 0.05) {
+  ci <- mean(x) + c(-1,1) * qt(1 - alpha/2, length(x)-1) * se(x)
+  ci <- round(ci,3)
+  paste0("[", ci[1], "-", ci[2], "]")
+}
+
+vars <- c("height","weight","age","zombies_killed","years_of_education")
+set.seed(1)
+n <- 50
+s <- survivors %>%
+  slice_sample(n = n, replace = FALSE)
+samp_means <- s %>%
+  summarise(across(all_of(vars), mean))
+samp_sds <- s %>%
+  summarise(across(all_of(vars), sd))
+samp_ses <- s %>%
+  summarise(
+    across(c(height, weight, age), ~se(., type="normal")),
+    across(c(zombies_killed, years_of_education), ~se(., type="poisson"))
+  )
+samp_ci_norm <- s %>%
+  summarise(across(all_of(vars), ~ci_norm(.)))
+samp_ci_t <- s %>%
+  summarise(across(all_of(vars), ~ci_t(.)))
+final_table <- tibble(
+  Variable = c("Height","Weight","Age","Kills","Years of Ed"),
+  `Samp 1 mean` = as.numeric(samp_means[1, vars]),
+  `Samp 1 SD`   = as.numeric(samp_sds[1, vars]),
+  `Samp 1 SE`   = as.numeric(samp_ses[1, vars]),
+  `Samp 1 CI norm` = as.character(samp_ci_norm[1, vars]),
+  `Samp 1 CI t`    = as.character(samp_ci_t[1, vars])
+)
+final_table[,2:4] <- round(final_table[,2:4],3)
+library(kableExtra)
+kable(final_table, digits = 3) %>%
+  kable_styling(font_size = 12, full_width = FALSE)
+```
+
+### Step 7
+
+```{r}
+variables <- c("Height","Weight","Age","Kills","Years of Ed")
+pop_sds <- survivors %>%
+  summarise(across(c(height, weight, age, zombies_killed, years_of_education), sd))
+
+k <- 199
+additional_samples <- do(k) * sample_n(survivors, size = n, replace = FALSE)
+s <- s  %>%
+  mutate(.row = 1:n, .index = k + 1)
+all_s <- bind_rows(additional_samples, s)
+samp_dist <- all_s  %>%
+  group_by(.index)  %>%
+  summarise(across(
+    c(height, weight, age, zombies_killed, years_of_education),
+    ~mean(.)
+  ))  %>%
+  select(-.index)
+samp_SEs <- all_s  %>%
+  group_by(.index)  %>%
+  summarise(
+    across(c(height, weight, age), ~se(., type="normal")),
+    across(c(zombies_killed, years_of_education), ~se(., type="poisson"))
+  )  %>%
+  select(-.index)
+
+samp_dist_means <- samp_dist  %>%
+  summarise(across(everything(), mean))
+
+samp_dist_SDs <- samp_dist  %>%
+  summarise(across(everything(), sd))
+
+# Sampling distribution summary table
+samp_dist_summary <- bind_cols(
+  variables,
+  t(samp_dist_means),
+  t(samp_dist_SDs)
+)
+names(samp_dist_summary) <- c("Variable","Samp Dist mean","Samp Dist SD")
+
+kable(samp_dist_summary, digits = 3)  %>%
+  kable_styling(font_size = 12, full_width = FALSE)
+
+# Compare sampling SD vs SE estimates
+samp_se_means <- samp_ses %>%
+  summarise(across(everything(), mean))
+samp_1_SEs <- s %>%
+  summarise(
+    across(c(height, weight, age), ~se(., type = "normal")),
+    across(c(zombies_killed, years_of_education), ~se(., type = "poisson"))
+  )
+
+compare_SEs <- tibble(
+  Variable = variables,
+  samp_dist_mean = as.numeric(samp_dist_means[1, vars]),
+  `Samp Dist SD` = as.numeric(samp_dist_SDs[1, vars]),
+  `SE from Pop SD` = round(as.numeric(pop_sds[1, vars]) / sqrt(n), 3),
+  `Samp 1 SE` = as.numeric(samp_1_SEs[1, vars]),
+  `Mean SE across Samples` = round(as.numeric(samp_se_means[1, vars]), 3)
+)
+kable(compare_SEs, digits = 3)  %>%
+  kable_styling(font_size = 12, full_width = FALSE)
+
+```
+
+#### Q1: What are the means and standard deviations of the **sampling distribution** for each variable? 
+
+#### A1: The means of the sampling distributions are very close to the population means for each variable. The standard deviations of the sampling distributions represent the standard errors of the sample means and are smaller than the population standard deviations.
+
+#### Q2: How do the standard deviations of the sampling distribution for each variable compare to the standard errors estimated from your first sample of size 50?
+
+#### A2: The standard deviations of the sampling distributions are very similar to the standard errors estimated from the first sample.
+
+### Step 8
+
+```{r}
+p1 <- ggplot(samp_dist, aes(x = height)) +
+  geom_histogram(fill = "lightblue", color = "black", bins = 10) +
+  ggtitle("Height Means")
+p2 <- ggqqplot(samp_dist, x = "height")
+p3 <- ggplot(samp_dist, aes(x = weight)) +
+  geom_histogram(fill = "lightblue", color = "black", bins = 10) +
+  ggtitle("Weight Means")
+p4 <- ggqqplot(samp_dist, x = "weight")
+p5 <- ggplot(samp_dist, aes(x = age)) +
+  geom_histogram(fill = "lightblue", color = "black", bins = 10) +
+  ggtitle("Age Means")
+p6 <- ggqqplot(samp_dist, x = "age")
+p7 <- ggplot(samp_dist, aes(x = zombies_killed)) +
+  geom_histogram(fill = "lightblue", color = "black", bins = 10) +
+  ggtitle("Zombies Killed Means")
+p8 <- ggqqplot(samp_dist, x = "zombies_killed")
+p9 <- ggplot(samp_dist, aes(x = years_of_education)) +
+  geom_histogram(fill = "lightblue", color = "black", bins = 10) +
+  ggtitle("Years of Education Means")
+p10 <- ggqqplot(samp_dist, x = "years_of_education")
+plot_grid(p1, p3, p5, p2, p4, p6, nrow = 2)
+plot_grid(p7, p9, p8, p10, nrow = 2)
+```
+
+#### Q: What do they look like? Are they normally distributed? What about for those variables that you concluded were not originally drawn from a normal distribution?
+
+#### A: They all look normal distribution. For those variables that were not drawn from a normal distribution, they still show normal distribution.
+
+### Step 9
+
+```{r}
+ci_quant <- function(x, level = 0.95) {
+  ci <- quantile(x, c((1 - level)/2, 1 - (1 - level)/2)) |> round(3)
+  paste0("[", ci[1], "-", ci[2], "]")
+}
+samp_dist_CI <- samp_dist %>%
+  summarise(across(everything(), ~ci_quant(.)))
+samp_dist_summary <- tibble(
+  
+  Variable = variables,
+  `Samp Dist mean` = as.numeric(samp_dist_means[1, ]),
+  `Samp Dist SD` = as.numeric(samp_dist_SDs[1, ]),
+  `Samp Dist CI` = as.character(samp_dist_CI[1, ])
+)
+kable(samp_dist_summary, digits = 3) %>%
+  kable_styling(font_size = 12, full_width = FALSE)
+
+samp_1_summary <- tibble(
+  Variable = variables,
+  `Samp 1 mean` = as.numeric(samp_means[1, vars]),
+  `Samp 1 SD` = as.numeric(samp_sds[1, vars]),
+  `Samp 1 SE` = as.numeric(samp_ses[1, vars]),
+  `Samp 1 CI norm` = as.character(samp_ci_norm[1, vars]),
+  `Samp 1 CI t` = as.character(samp_ci_t[1, vars])
+)
+
+compare_CIs <- samp_1_summary %>%
+  dplyr::select(-c("Samp 1 mean","Samp 1 SD","Samp 1 SE")) %>%
+  bind_cols(`Samp Dist CI` = samp_dist_summary$`Samp Dist CI`)
+
+kable(compare_CIs, digits = 3) %>%
+  kable_styling(font_size = 12, full_width = FALSE)
+```
+
+#### Q: How do the various 95% CIs you estimated compare to one another (i.e., the CI based on one sample and the corresponding sample standard deviation versus the CI based on simulation where you created a sampling distribution across 200 samples)?
+
+#### A: They are very similar.
+
+### Step 10
+
+```{r}
+# functions
+se <- function(x, type = "normal") {
+  if (type == "normal") {
+    se <- sd(x) / sqrt(length(x))
+  }
+  if (type == "poisson") {
+    se <- sqrt(mean(x) / length(x))
+  }
+  return(se)
+}
+ci_norm <- function(x, alpha = 0.05) {
+  ci <- mean(x) + c(-1, 1) * qnorm(1 - alpha/2) * se(x)
+  ci <- round(ci, 3)
+  paste0("[", ci[1], "-", ci[2], "]")
+}
+ci_t <- function(x, alpha = 0.05) {
+  ci <- mean(x) + c(-1, 1) * qt(1 - alpha/2, length(x) - 1) * se(x)
+  ci <- round(ci, 3)
+  paste0("[", ci[1], "-", ci[2], "]")
+}
+ci_boot <- function(x, alpha = 0.05, n_boot = 1000) {
+  boot <- replicate(n_boot, mean(sample(x, length(x), replace = TRUE)))
+  ci <- quantile(boot, c(alpha/2, 1 - alpha/2))
+  ci <- round(ci, 3)
+  paste0("[", ci[1], "-", ci[2], "]")
+}
+
+vars <- c("height","weight","age","zombies_killed","years_of_education")
+set.seed(1)
+n <- 50
+s <- survivors %>%
+  slice_sample(n = n, replace = FALSE)
+samp_means <- s %>%
+  summarise(across(all_of(vars), mean))
+samp_sds <- s %>%
+  summarise(across(all_of(vars), sd))
+samp_ses <- s %>%
+  summarise(
+    across(c(height, weight, age), ~se(., type = "normal")),
+    across(c(zombies_killed, years_of_education), ~se(., type = "poisson"))
+  )
+samp_ci_norm <- s %>%
+  summarise(across(all_of(vars), ~ci_norm(.)))
+samp_ci_t <- s %>%
+  summarise(across(all_of(vars), ~ci_t(.)))
+
+# 1000 resamples
+samp_ci_boot <- s %>%
+  summarise(across(all_of(vars), ~ci_boot(., n_boot = 1000)))
+
+final_table <- tibble(
+  Variable = c("Height","Weight","Age","Kills","Years of Ed"),
+  `Samp 1 mean` = as.numeric(samp_means[1, vars]),
+  `Samp 1 SD`   = as.numeric(samp_sds[1, vars]),
+  `Samp 1 SE`   = as.numeric(samp_ses[1, vars]),
+  `Samp 1 CI norm` = as.character(samp_ci_norm[1, vars]),
+  `Samp 1 CI t`    = as.character(samp_ci_t[1, vars]),
+  `Bootstrap CI (1000)` = as.character(samp_ci_boot[1, vars])
+)
+final_table[,2:4] <- round(final_table[,2:4], 3)
+kable(final_table, digits = 3) %>%
+  kable_styling(font_size = 12, full_width = FALSE)
+```
+
+#### Q: How does this compare to the CIs generated in Step 9?
+
+#### A: They are very similar.
